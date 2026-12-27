@@ -41,7 +41,9 @@ def test_predictions_use_operational_view_and_generation_date_only(monkeypatch):
         return expected
     monkeypatch.setattr(data_access.pd, "read_sql", read)
     actual = data_access.load_predictions(engine)
-    assert "public.tcc_previsoes_operacionais_dashboard" in captured["sql"]
+    assert "tcc_hml_2027.painel" in captured["sql"]
+    assert "public.tcc_previsoes_operacionais_dashboard" not in captured["sql"]
+    assert "tipo_previsao = 'prospectiva'" in captured["sql"]
     assert "max(gerado_em) desc" in captured["sql"]
     assert "observado_provisorio as observado" in captured["sql"]
     assert "gerado_em as criado_em" in captured["sql"]

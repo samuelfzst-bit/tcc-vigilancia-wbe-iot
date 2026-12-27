@@ -42,7 +42,7 @@ def load_predictions(engine: Engine) -> pd.DataFrame:
         """
         with ultima_execucao as (
             select execucao_id
-            from public.tcc_previsoes_operacionais_dashboard
+            from tcc_hml_2027.painel
             where tipo_previsao = 'reconstruida'
             group by execucao_id
             order by max(gerado_em) desc, execucao_id desc
@@ -68,7 +68,7 @@ def load_predictions(engine: Engine) -> pd.DataFrame:
             data_limite_clima,
             origem_dados_climaticos,
             clima_essencial_completo
-        from public.tcc_previsoes_operacionais_dashboard
+        from tcc_hml_2027.painel
         where (tipo_previsao = 'reconstruida' and execucao_id = (select execucao_id from ultima_execucao))
            or (tipo_previsao = 'prospectiva'
                and inicio_semana_alvo between cast(now() at time zone 'America/Sao_Paulo' as date)
