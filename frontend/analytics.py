@@ -242,3 +242,31 @@ def historical_metrics(frame):
     errors = pairs["previsto"] - pairs["observado"]
     return dict(weeks=len(pairs), mae=float(errors.abs().mean()),
                 rmse=float(np.sqrt(errors.pow(2).mean())), bias=float(errors.mean()))
+
+
+def next_week_prediction(frame, now):
+    """Próximo domingo civil em São Paulo. Rejeita emissões tardias e reconstruções."""
+    local = pd.Timestamp(now).tz_convert("America/Sao_Paulo")
+    target = local.date() + pd.Timedelta(days=7 - (local.weekday() + 1) % 7)
+    required = {"gerado_em", "inicio_semana_alvo", "inicio_semana_t", "data_corte",
+                "tipo_previsao", "horizonte", "data_limite_clima", "clima_essencial_completo"}
+    if frame.empty or not required.issubset(frame):
+        return target, None
+    rows = frame.reset_index(drop=True)
+    def civil(key):
+        return pd.to_datetime(rows[key], utc=True, errors="coerce").dt.tz_localize(None).dt.normalize()
+    cutoff = civil("data_corte")
+    issued = pd.to_datetime(rows.gerado_em, utc=True, errors="coerce")
+    week = civil("inicio_semana_alvo")
+    mask = (rows.tipo_previsao.eq("prospectiva") & week.eq(pd.Timestamp(target))
+            & rows.horizonte.isin([1, 2]) & (week - cutoff).dt.days.eq(7 * rows.horizonte - 6)
+            & (cutoff - civil("inicio_semana_t")).dt.days.eq(6)
+            & issued.le(local) & issued.lt(pd.Timestamp(target, tz=local.tz))
+            & issued.dt.tz_convert(local.tz).dt.tz_localize(None).dt.normalize().gt(cutoff)
+            & civil("data_limite_clima").eq(cutoff) & rows.clima_essencial_completo.eq(True))
+    if not mask.any():
+        return target, None
+    row = rows.loc[issued[mask].idxmax()]
+    if forecast_state(row)[2] == "unavailable":
+        return target, None
+    return target, row

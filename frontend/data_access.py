@@ -37,12 +37,13 @@ def build_engine(url: str) -> Engine:
 
 
 def load_predictions(engine: Engine) -> pd.DataFrame:
-    """Última execução operacional publicada, sem fallback para o holdout histórico."""
+    """Última reconstrução e emissões prospectivas recentes em séries separadas."""
     query = text(
         """
         with ultima_execucao as (
             select execucao_id
             from public.tcc_previsoes_operacionais_dashboard
+            where tipo_previsao = 'reconstruida'
             group by execucao_id
             order by max(gerado_em) desc, execucao_id desc
             limit 1
@@ -68,7 +69,10 @@ def load_predictions(engine: Engine) -> pd.DataFrame:
             origem_dados_climaticos,
             clima_essencial_completo
         from public.tcc_previsoes_operacionais_dashboard
-        where execucao_id = (select execucao_id from ultima_execucao)
+        where (tipo_previsao = 'reconstruida' and execucao_id = (select execucao_id from ultima_execucao))
+           or (tipo_previsao = 'prospectiva'
+               and inicio_semana_alvo between cast(now() at time zone 'America/Sao_Paulo' as date)
+                                         and cast(now() at time zone 'America/Sao_Paulo' as date) + 7)
         order by inicio_semana_alvo desc, horizonte asc
         """
     )

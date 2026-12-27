@@ -55,7 +55,7 @@ def test_dashboard_renders_without_database(monkeypatch, empty):
     sensors = pd.DataFrame(dict(device_id="ESP32-TEST", data_hora=dates,
                                 ph_value=7., turbidity_value=10., tds_value=300., temperature_value=24.))
     predictions = pd.DataFrame([
-        dict(horizonte=h, inicio_semana_alvo=f"2024-12-{day}", observado=2,
+        dict(tipo_previsao="reconstruida", horizonte=h, inicio_semana_alvo=f"2024-12-{day}", observado=2,
              previsto=3., nivel_previsto="atencao", limiar_atencao=2., limiar_alerta=4.)
         for h in (1, 2) for day in (16, 23)
     ])
@@ -76,7 +76,9 @@ def test_dashboard_renders_without_database(monkeypatch, empty):
         "Metodologia",
     ]
     markup = " ".join(m.value for m in app.markdown)
-    assert "Sem resultado disponível" in markup if empty else "Atenção" in markup
+    assert any("Sem previsão válida" in item.value for item in app.info)
+    assert 'class="signal-card' not in markup
+    assert bool([c for c in app.caption if "Última semana reconstruída" in c.value]) == (not empty)
     assert not any(r.label == "Horizonte da resposta da IA" for r in app.radio)
     assert app.toggle(key="auto_refresh").value is True
     assert not any(e.label == "Situação dos carregamentos" for e in app.expander)
@@ -167,16 +169,17 @@ def test_operational_forecast_chart_respects_observation_availability(monkeypatc
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "frontend/app.py")).run(timeout=45)
     assert not app.exception
     markup = " ".join(m.value for m in app.markdown)
-    assert "Semana prevista: 04/10/2026" in markup
-    assert "Reconstruída" in markup
-    assert "29/10/2026 23:03:50" in markup
+    assert any("Sem previsão válida" in item.value for item in app.info)
+    assert 'class="signal-card' not in markup
+    assert any("Última semana reconstruída com início em 04/10/2026" in c.value
+               and "29/10/2026 23:03:50" in c.value for c in app.caption)
     figure = json.loads(app.get("plotly_chart")[0].proto.spec)
     names = [trace["name"] for trace in figure["data"]]
     metrics = [metric.label for metric in app.metric]
     if observed is None:
         assert "Observado provisório" not in names
         assert not any("Erro absoluto" in label or "Viés" in label for label in metrics)
-        assert "Evolução das estimativas operacionais" in figure["layout"]["title"]["text"]
+        assert "Estimativas reconstruídas" in figure["layout"]["title"]["text"]
         assert any("Casos observados indisponíveis" in caption.value for caption in app.caption)
     else:
         assert "Observado provisório" in names
@@ -194,7 +197,7 @@ def test_historical_validation_keeps_full_timeline_separate_from_operational(mon
     monkeypatch.setattr(data_access, "build_engine", lambda url: object())
     monkeypatch.setattr(data_access, "database_url", lambda secrets: "unused")
     sensors = pd.DataFrame(columns=["device_id", "data_hora", "ph_value", "turbidity_value", "tds_value", "temperature_value"])
-    operational = pd.DataFrame([dict(horizonte=1, inicio_semana_alvo="2026-10-04", observado=None,
+    operational = pd.DataFrame([dict(tipo_previsao="reconstruida", horizonte=1, inicio_semana_alvo="2026-10-04", observado=None,
         previsto=3.28, nivel_previsto="atencao", limiar_atencao=2., limiar_alerta=4.)])
     history = pd.DataFrame([dict(horizonte=h, inicio_semana_alvo=day, observado=2.,
         previsto=3. if h == 1 else 5., nivel_previsto="atencao" if h == 1 else "alerta",
@@ -210,7 +213,8 @@ def test_historical_validation_keeps_full_timeline_separate_from_operational(mon
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "frontend/app.py")).run(timeout=45)
     assert not app.exception
     assert [tab.label for tab in app.tabs][:2] == ["Visão geral", "Avaliação Final 2024"]
-    assert "Semana prevista: 04/10/2026" in " ".join(m.value for m in app.markdown)
+    assert any("Última semana reconstruída com início em 04/10/2026" in c.value for c in app.caption)
+    assert any("Sem previsão válida" in item.value for item in app.info)
     if unavailable:
         assert any("Avaliação final de 2024 indisponível" in warning.value for warning in app.warning)
         assert len(app.get("plotly_chart")) == 1

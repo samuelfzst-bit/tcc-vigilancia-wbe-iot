@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from .analytics import forecast_state, telemetry_summary
+from .analytics import forecast_state, telemetry_summary, next_week_prediction
 from .query_service import BRASILIA
 
 
@@ -30,28 +30,18 @@ def number(value, decimals=2):
 
 
 def render_prediction(frame):
-    if frame.empty:
-        st.markdown('<section class="signal-card unavailable"><p>Classificação epidemiológica</p><h2>Sem resultado disponível</h2><p>Confira a situação das consultas.</p></section>', unsafe_allow_html=True)
+    target, row = next_week_prediction(frame, pd.Timestamp.now(tz=BRASILIA))
+    end = target + pd.Timedelta(days=6)
+    period = f"{target:%d/%m/%Y} a {end:%d/%m/%Y}"
+    if row is None:
+        st.info(f"{period} · Sem previsão válida disponível para esta semana. O histórico aparece separadamente.")
         return
-    row = frame.iloc[-1]
     title, explanation, tone = forecast_state(row)
-    week = row["inicio_semana_alvo"].strftime("%d/%m/%Y")
-    kind = str(row.get("tipo_previsao", "")).strip().lower()
-    reconstructed = kind == "reconstruida"
-    past = row["inicio_semana_alvo"] < pd.Timestamp.now(tz="UTC").normalize() - pd.Timedelta(days=14)
-    provenance = f"Estimativa operacional para a semana de {week}."
-    if reconstructed:
-        provenance += " Série reconstruída com os dados disponibilizados na execução; não foi emitida em tempo real na semana-alvo."
-    elif past:
-        provenance += " A semana-alvo já passou; este resultado não representa o risco atual."
-    published = pd.to_datetime(row.get("gerado_em", row.get("criado_em")), errors="coerce", utc=True)
-    local = published.tz_convert(BRASILIA) if pd.notna(published) else None
-    display_date = f"Gerado em {local:%d/%m/%Y %H:%M:%S} (Brasília)" if local is not None else "Data de geração indisponível"
-    reference = f"Semana prevista: {week}" + (" • Reconstruída" if reconstructed else "")
-    climate_limit = pd.to_datetime(row.get("data_limite_clima"), errors="coerce", utc=True)
-    climate_note = "" if pd.isna(climate_limit) else f" Dados climáticos disponíveis até {climate_limit:%d/%m/%Y}."
-    observed_note = " Casos observados desta fonte são provisórios quando disponíveis; valores ausentes não são zero."
-    info = escape(f"{provenance}{climate_note}{observed_note} Horizonte da estimativa: {int(row['horizonte'])} semana(s). Modelo Poisson; classificação pelos limiares retornados pelo banco. Não é alerta oficial.", quote=True)
+    issued = pd.to_datetime(row["gerado_em"], utc=True).tz_convert(BRASILIA)
+    cutoff = pd.Timestamp(row["data_corte"])
+    display_date = f"Registrada em {issued:%d/%m/%Y às %H:%M} (Brasília)"
+    reference = f"{period} · T+{int(row['horizonte'])} · corte em {cutoff:%d/%m/%Y}"
+    info = "O modelo Poisson estima a contagem semanal. Dados meteorológicos históricos ausentes podem ser preenchidos com medianas de treino."
     lamps = "".join(f'<span class="signal-lamp {color} {"lit" if tone == color else ""}" title="{label}"></span>'
                     for color, label in (("normal", "Normal"), ("attention", "Atenção"), ("alert", "Alerta")))
     st.markdown(f'''<section class="signal-card {tone}" aria-label="Classificação epidemiológica: {escape(title)}">

@@ -271,26 +271,33 @@ if not selected.empty:
     except Exception as exc:
         sensor_ai_error = str(exc)
 
-forecast_frame = latest_forecast_series(p)
+reconstructed = p.loc[p["tipo_previsao"].eq("reconstruida")] if "tipo_previsao" in p else p.iloc[:0]
+forecast_frame = latest_forecast_series(reconstructed)
 
 home,validation,detail,sensor_ai_tab,entries,method=st.tabs([
     "Visão geral", "Avaliação Final 2024", "Sensor Individual", "IA dos Sensores",
     "Qualidade e Disponibilidade", "Metodologia"
 ])
 with home:
-    st.subheader("Panorama epidemiológico", help="A classificação usa a última execução da visão operacional. A geração é a data em que o modelo produziu o resultado; a semana-alvo é o período estimado. Previsões reconstruídas e observados provisórios são identificados, sem substituição de ausentes por zero.")
-    st.caption("Antecedência da previsão: 1 semana.")
-    render_prediction(forecast_frame)
+    st.subheader("Próxima semana epidemiológica")
+    st.caption("Estimativa acadêmica para São Paulo. A classificação não é um alerta oficial de saúde pública.")
+    render_prediction(p)
+    st.subheader("Histórico reconstruído · T+1")
     if forecasts.empty:
         st.warning("Previsão indisponível nesta atualização. Os detalhes estão em Qualidade dos Dados.")
     elif forecast_missing:
         st.error("Campos ausentes: " + ", ".join(forecast_missing))
     elif forecast_frame.empty:
-        st.warning("Previsão de uma semana indisponível na execução mais recente.")
+        st.warning("Histórico reconstruído indisponível.")
     else:
         frame = forecast_frame.copy()
         if not frame.empty:
             last = frame.iloc[-1]
+            generated = pd.to_datetime(last.get("gerado_em"), utc=True, errors="coerce")
+            summary = f"Última semana reconstruída com início em {last['inicio_semana_alvo']:%d/%m/%Y}"
+            if pd.notna(generated):
+                summary += f" · Geração em {generated.tz_convert(BRASILIA):%d/%m/%Y %H:%M:%S} (Brasília)"
+            st.caption(summary)
             horizon = int(last["horizonte"])
             weeks = st.selectbox("Semanas na linha do tempo", [12, 26, 52], key="forecast_weeks",
                                  help="A linha do tempo mantém as datas reais e abre nas semanas mais recentes desta execução.")
@@ -314,7 +321,7 @@ with home:
                     label = "Observado provisório"
                 fig.add_trace(go.Scatter(x=chart_frame["inicio_semana_alvo"],y=chart_frame[field],name=label,line=dict(color=color,dash=dash,width=2),connectgaps=False))
             fig.update_yaxes(rangemode="tozero")
-            chart_title = "Evolução de casos estimados e observados provisórios" if chart_frame["observado"].notna().any() else "Evolução das estimativas operacionais"
+            chart_title = "Evolução de casos estimados e observados provisórios" if chart_frame["observado"].notna().any() else "Estimativas reconstruídas"
             fig.update_layout(title=chart_title,xaxis_title="Semana-alvo",yaxis_title="Casos",hovermode="x unified")
             show(fig, navigable=True, date_only=True)
             frame["erro_previsto_menos_observado"]=frame["previsto"]-frame["observado"]
@@ -408,6 +415,8 @@ with detail:
         st.subheader(f"{label} — análise individual")
         st.markdown(f'<div class="telemetry-strip"><strong>{escape(label)}</strong><span>Dispositivo: {escape(str(chosen))}</span><span>{filtered["data_hora"].min():%d/%m/%Y %H:%M} a {filtered["data_hora"].max():%d/%m/%Y %H:%M} (Brasília)</span></div>', unsafe_allow_html=True)
         values = filtered[col].dropna()
+        if col == "ph_value" and values.lt(0).any():
+            st.warning(f"Leituras de pH negativas no período selecionado: {int(values.lt(0).sum())}. As estatísticas incluem esses registros brutos. Confira a calibração e a conversão da tensão antes de interpretar os valores.")
         current_stats = individual_statistics(filtered, col)
         comparison_context = (str(chosen), col, recent_period, str(period) if recent_period == "Escolher datas" else "")
         analyses = st.session_state.setdefault("individual_analyses", {})
@@ -744,6 +753,7 @@ with method:
 - Horários de leitura, consulta e geração são exibidos em Brasília (UTC−03). Filtros e resumos diários de sensores seguem o calendário de Brasília. Datas de referência das previsões mantêm o dia informado pela fonte.
 - Integração visual não significa que os sensores diagnosticam leptospirose ou alimentaram o modelo histórico.
 - A IA dos sensores recebe a telemetria diretamente, mas seu resultado é separado do Poisson e não altera as previsões epidemiológicas.
+- O semáforo usa somente uma previsão emitida antes do próximo domingo, com semana de origem completa em chuva, temperatura média e umidade. T+2 indica a segunda semana após o corte. O tempo até o início da semana depende do momento de emissão.
 - A visão operacional fornece estimativas do modelo Poisson, data de geração, semana-alvo e tipo de previsão. Resultados reconstruídos não são previsões produzidas no passado em tempo real.
 - A aba Avaliação Final 2024 usa a tabela do holdout bloqueado, com antecedência fixa de uma semana. Essa avaliação retrospectiva é separada das estimativas operacionais.
 - Observados desta fonte são provisórios; quando ausentes, não há curva de observados nem métricas de comparação. Ausência não significa zero casos.
