@@ -282,7 +282,9 @@ with home:
     st.subheader("Próxima semana epidemiológica")
     st.caption("Estimativa acadêmica para São Paulo. A classificação não é um alerta oficial de saúde pública.")
     render_prediction(p)
-    st.subheader("Histórico reconstruído · T+1")
+    st.divider()
+    st.subheader("Simulação de semanas passadas · T+1")
+    st.write("Para cada semana do gráfico, o modelo reconstrói a estimativa de uma semana à frente. A última data indica onde termina essa série histórica. A previsão da próxima semana aparece separadamente no topo da página.")
     if forecasts.empty:
         st.warning("Previsão indisponível nesta atualização. Os detalhes estão em Qualidade dos Dados.")
     elif forecast_missing:
@@ -294,7 +296,7 @@ with home:
         if not frame.empty:
             last = frame.iloc[-1]
             generated = pd.to_datetime(last.get("gerado_em"), utc=True, errors="coerce")
-            summary = f"Última semana reconstruída com início em {last['inicio_semana_alvo']:%d/%m/%Y}"
+            summary = f"A última semana da simulação começou em {last['inicio_semana_alvo']:%d/%m/%Y}"
             if pd.notna(generated):
                 summary += f" · Geração em {generated.tz_convert(BRASILIA):%d/%m/%Y %H:%M:%S} (Brasília)"
             st.caption(summary)

@@ -29,8 +29,8 @@ def number(value, decimals=2):
     return "—" if pd.isna(value) else f"{value:,.{decimals}f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
-def render_prediction(frame):
-    target, row = next_week_prediction(frame, pd.Timestamp.now(tz=BRASILIA))
+def render_prediction(frame, *, now=None):
+    target, row = next_week_prediction(frame, pd.Timestamp.now(tz=BRASILIA) if now is None else now)
     end = target + pd.Timedelta(days=6)
     period = f"{target:%d/%m/%Y} a {end:%d/%m/%Y}"
     if row is None:
@@ -53,6 +53,20 @@ def render_prediction(frame):
         <div><span>Atenção a partir de</span><strong>{number(row['limiar_atencao'])}<small> casos</small></strong></div>
         <div><span>Alerta a partir de</span><strong>{number(row['limiar_alerta'])}<small> casos</small></strong></div></div>
         </section>''', unsafe_allow_html=True)
+
+    if int(row["horizonte"]) == 2:
+        st.write(f"**Como ler T+2** · A semana de referência terminou em {cutoff:%d/%m/%Y}. "
+                 f"A estimativa vale só para a segunda semana após esse corte ({period}). "
+                 "A primeira semana fica fora da contagem.")
+    if row.get("versao_modelo") == "poisson_t2_a701_24h_v1":
+        st.write(f"**Dados do INMET · A701** · De {cutoff - pd.Timedelta(days=6):%d/%m/%Y} a {cutoff:%d/%m/%Y} "
+                 "(UTC), as 168 horas têm registros de temperatura, chuva e umidade.")
+        n = row.get("n_imputadas")
+        if pd.notna(n) and 0 <= n <= 39 and float(n).is_integer():
+            st.write(f"**Variáveis preenchidas com a mediana do treino** · {int(n)} de 39. "
+                     "Algumas variáveis dependem de períodos anteriores ou de outras medições.")
+        else:
+            st.caption("Quantidade de variáveis preenchidas indisponível.")
 
 
 def render_telemetry_summary(selected, filtered, labels, metrics=True, *, show_status=True):

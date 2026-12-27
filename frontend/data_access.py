@@ -67,8 +67,14 @@ def load_predictions(engine: Engine) -> pd.DataFrame:
             data_corte,
             data_limite_clima,
             origem_dados_climaticos,
-            clima_essencial_completo
-        from tcc_hml_2027.painel
+            clima_essencial_completo,
+            case when tipo_previsao = 'prospectiva' then
+                (select cardinality(e.variaveis_imputadas)
+                 from tcc_hml_2027.previsoes e
+                 where e.execucao_id::text = p.execucao_id
+                   and e.inicio_semana_alvo = p.inicio_semana_alvo)
+            end as n_imputadas
+        from tcc_hml_2027.painel p
         where (tipo_previsao = 'reconstruida' and execucao_id = (select execucao_id from ultima_execucao))
            or (tipo_previsao = 'prospectiva'
                and inicio_semana_alvo between cast(now() at time zone 'America/Sao_Paulo' as date)
