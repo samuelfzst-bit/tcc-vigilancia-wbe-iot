@@ -77,8 +77,7 @@ def load_predictions(engine: Engine) -> pd.DataFrame:
         from tcc_hml_2027.painel p
         where (tipo_previsao = 'reconstruida' and execucao_id = (select execucao_id from ultima_execucao))
            or (tipo_previsao = 'prospectiva'
-               and inicio_semana_alvo between cast(now() at time zone 'America/Sao_Paulo' as date)
-                                         and cast(now() at time zone 'America/Sao_Paulo' as date) + 7)
+               and inicio_semana_alvo <= cast(now() at time zone 'America/Sao_Paulo' as date) + 7)
         order by inicio_semana_alvo desc, horizonte asc
         """
     )

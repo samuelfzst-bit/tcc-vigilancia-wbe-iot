@@ -18,6 +18,7 @@ st.set_page_config(page_title="Vigilância WBE-IoT",page_icon="🌊",layout="wid
 COLORS={"ph_value":"#38bdf8","turbidity_value":"#fbbf24","tds_value":"#a78bfa","temperature_value":"#fb7185"}
 ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from frontend.evolucao import exibir
 from frontend.presentation import (
     apply_style, render_prediction, render_telemetry_summary, render_update_status,
 )
@@ -283,53 +284,56 @@ with home:
     st.caption("Estimativa acadêmica para São Paulo. A classificação não é um alerta oficial de saúde pública.")
     render_prediction(p)
     st.divider()
-    st.subheader("Simulação de semanas passadas · T+1")
-    st.write("Para cada semana do gráfico, o modelo reconstrói a estimativa de uma semana à frente. A última data indica onde termina essa série histórica. A previsão da próxima semana aparece separadamente no topo da página.")
-    if forecasts.empty:
-        st.warning("Previsão indisponível nesta atualização. Os detalhes estão em Qualidade dos Dados.")
-    elif forecast_missing:
-        st.error("Campos ausentes: " + ", ".join(forecast_missing))
-    elif forecast_frame.empty:
-        st.warning("Histórico reconstruído indisponível.")
-    else:
-        frame = forecast_frame.copy()
-        if not frame.empty:
-            last = frame.iloc[-1]
-            generated = pd.to_datetime(last.get("gerado_em"), utc=True, errors="coerce")
-            summary = f"Última semana reconstruída com início em {last['inicio_semana_alvo']:%d/%m/%Y}"
-            if pd.notna(generated):
-                summary += f" · Geração em {generated.tz_convert(BRASILIA):%d/%m/%Y %H:%M:%S} (Brasília)"
-            st.caption(summary)
-            horizon = int(last["horizonte"])
-            weeks = st.selectbox("Semanas na linha do tempo", [12, 26, 52], key="forecast_weeks",
-                                 help="A linha do tempo mantém as datas reais e abre nas semanas mais recentes desta execução.")
-            chart_frame = frame.tail(weeks)
-            paired = frame.dropna(subset=["observado", "previsto"])
-            errors = paired["previsto"] - paired["observado"]
-            if not paired.empty:
-                a,b,c,d = st.columns(4)
-                a.metric("Erro absoluto médio provisório", value(errors.abs().mean(), " casos"), help="Comparação apenas nas semanas com estimativa e observado provisório disponível. Pode mudar com a consolidação dos casos.")
-                b.metric("Viés médio provisório", value(errors.mean(), " casos"), help="Estimativa menos observado provisório, nas semanas com ambos disponíveis.")
-                c.metric("Semanas com comparação", str(len(paired)))
-                d.metric("Observado provisório mais recente", value(paired.iloc[-1]["observado"]))
-            else:
-                st.caption("Casos observados indisponíveis nesta execução. A curva mostra as estimativas; MAE e viés aguardam dados observados.")
+    if "tipo_previsao" in p and p.tipo_previsao.eq("prospectiva").any():
+        exibir(p, show)
+    with st.expander("Arquivo de simulações anteriores · T+1", expanded=False):
+        st.subheader("Simulação de semanas passadas · T+1")
+        st.write("Para cada semana do gráfico, o modelo reconstrói a estimativa de uma semana à frente. A última data indica o fim deste lote de simulações. A previsão da próxima semana aparece separadamente no topo da página.")
+        if forecasts.empty:
+            st.warning("Previsão indisponível nesta atualização. Os detalhes estão em Qualidade dos Dados.")
+        elif forecast_missing:
+            st.error("Campos ausentes: " + ", ".join(forecast_missing))
+        elif forecast_frame.empty:
+            st.warning("Histórico reconstruído indisponível.")
+        else:
+            frame = forecast_frame.copy()
+            if not frame.empty:
+                last = frame.iloc[-1]
+                generated = pd.to_datetime(last.get("gerado_em"), utc=True, errors="coerce")
+                summary = f"Última semana reconstruída com início em {last['inicio_semana_alvo']:%d/%m/%Y}"
+                if pd.notna(generated):
+                    summary += f" · Geração em {generated.tz_convert(BRASILIA):%d/%m/%Y %H:%M:%S} (Brasília)"
+                st.caption(summary)
+                horizon = int(last["horizonte"])
+                weeks = st.selectbox("Semanas na linha do tempo", [12, 26, 52], key="forecast_weeks",
+                                     help="A linha do tempo mantém as datas reais e abre nas semanas mais recentes desta execução.")
+                chart_frame = frame.tail(weeks)
+                paired = frame.dropna(subset=["observado", "previsto"])
+                errors = paired["previsto"] - paired["observado"]
+                if not paired.empty:
+                    a,b,c,d = st.columns(4)
+                    a.metric("Erro absoluto médio provisório", value(errors.abs().mean(), " casos"), help="Comparação apenas nas semanas com estimativa e observado provisório disponível. Pode mudar com a consolidação dos casos.")
+                    b.metric("Viés médio provisório", value(errors.mean(), " casos"), help="Estimativa menos observado provisório, nas semanas com ambos disponíveis.")
+                    c.metric("Semanas com comparação", str(len(paired)))
+                    d.metric("Observado provisório mais recente", value(paired.iloc[-1]["observado"]))
+                else:
+                    st.caption("Casos observados indisponíveis nesta execução. A curva mostra as estimativas; MAE e viés aguardam dados observados.")
 
-            fig=go.Figure()
-            for field,label,color,dash in [("observado","Observado","#94a3b8","solid"),("previsto","Estimativa do modelo","#67c5da","solid"),("limiar_atencao","Limiar de atenção","#f59e0b","dot"),("limiar_alerta","Limiar de alerta","#ef4444","dash")]:
-                if field == "observado":
-                    if not chart_frame["observado"].notna().any():
-                        continue
-                    label = "Observado provisório"
-                fig.add_trace(go.Scatter(x=chart_frame["inicio_semana_alvo"],y=chart_frame[field],name=label,line=dict(color=color,dash=dash,width=2),connectgaps=False))
-            fig.update_yaxes(rangemode="tozero")
-            chart_title = "Evolução de casos estimados e observados provisórios" if chart_frame["observado"].notna().any() else "Estimativas reconstruídas"
-            fig.update_layout(title=chart_title,xaxis_title="Semana-alvo",yaxis_title="Casos",hovermode="x unified")
-            show(fig, navigable=True, date_only=True)
-            frame["erro_previsto_menos_observado"]=frame["previsto"]-frame["observado"]
-            with st.expander("Conferir previsões • mais recentes primeiro"):
-                table(frame,width="stretch",hide_index=True)
-                export(frame,"previsoes_operacionais")
+                fig=go.Figure()
+                for field,label,color,dash in [("observado","Observado","#94a3b8","solid"),("previsto","Estimativa do modelo","#67c5da","solid"),("limiar_atencao","Limiar de atenção","#f59e0b","dot"),("limiar_alerta","Limiar de alerta","#ef4444","dash")]:
+                    if field == "observado":
+                        if not chart_frame["observado"].notna().any():
+                            continue
+                        label = "Observado provisório"
+                    fig.add_trace(go.Scatter(x=chart_frame["inicio_semana_alvo"],y=chart_frame[field],name=label,line=dict(color=color,dash=dash,width=2),connectgaps=False))
+                fig.update_yaxes(rangemode="tozero")
+                chart_title = "Evolução de casos estimados e observados provisórios" if chart_frame["observado"].notna().any() else "Estimativas reconstruídas"
+                fig.update_layout(title=chart_title,xaxis_title="Semana-alvo",yaxis_title="Casos",hovermode="x unified")
+                show(fig, navigable=True, date_only=True)
+                frame["erro_previsto_menos_observado"]=frame["previsto"]-frame["observado"]
+                with st.expander("Conferir previsões • mais recentes primeiro"):
+                    table(frame,width="stretch",hide_index=True)
+                    export(frame,"previsoes_operacionais")
 
 
     st.divider()
