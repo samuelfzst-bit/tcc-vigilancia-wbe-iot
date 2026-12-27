@@ -296,7 +296,7 @@ with home:
         if not frame.empty:
             last = frame.iloc[-1]
             generated = pd.to_datetime(last.get("gerado_em"), utc=True, errors="coerce")
-            summary = f"A última semana da simulação começou em {last['inicio_semana_alvo']:%d/%m/%Y}"
+            summary = f"Última semana reconstruída com início em {last['inicio_semana_alvo']:%d/%m/%Y}"
             if pd.notna(generated):
                 summary += f" · Geração em {generated.tz_convert(BRASILIA):%d/%m/%Y %H:%M:%S} (Brasília)"
             st.caption(summary)
